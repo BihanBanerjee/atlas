@@ -461,6 +461,13 @@ anything being missed.
    attribution two chunks away from the words it belongs to. Generic change —
    structural headers become boundaries the chunker may not cross — and it is a
    retrieval change, not a generator one.
+6. **Frontmatter is not indexed.** `EMBED_FORMAT = "body_only"`, so every YAML
+   field — `owner`, `date`, `status`, the `facts` lists — is absent from every
+   chunk. Run a1's q35 is the proof it costs something: the answer was
+   `owner: Dana Whitfield` in the frontmatter, retrieval returned the correct
+   document, and the fact was in no chunk of it. Generic, and distinct from
+   row 4, which changed what text was *embedded* rather than what the chunk
+   *contains*.
 
 ---
 
@@ -811,3 +818,197 @@ judge       gpt-4.1-mini, threshold 0.70
 - **The archive stores chunk refs, not chunk text.** f14 was only resolvable
   because the corpus could be grepped directly. A question whose chunks had been
   re-indexed since the run would not be resolvable this way.
+
+---
+
+# Application evaluation
+
+Is the answer any good, as an answer? Application-level evaluation has three
+aspects — **quality**, safety, operations. This section is quality only.
+
+The three levels above all asked questions with a denominator: claims supported
+over claims made, statements relevant over statements retrieved. Quality has no
+denominator. "Reads the way this system is supposed to answer" cannot be
+counted, so counting is replaced by **judgment**.
+
+```
+Correctness   reference-based, judges TRUTH        (not coverage, not length)
+Completeness  reference-based, judges COVERAGE     (not truth)
+Style         reference-free,  judges SHAPE/VOICE  (not content at all)
+```
+
+Split deliberately: a short true answer is correct and incomplete; a thorough
+answer with one wrong figure is complete and incorrect. One blended score would
+hide which, and the fix for each is a different fix.
+
+**G-Eval, not a plain LLM judge.** A plain judge ("score correctness 0-10")
+re-decides what the number means on every call, and the same answer scores 8,
+then 6, then 7. G-Eval fixes two things: the rubric is written down and locked,
+and the score is the probability-weighted expectation over the judge's score
+tokens rather than the one token it happened to sample. Two notes verified in
+the deepeval docs rather than assumed — the weighting only runs on an
+OpenAI-compatible judge (Anthropic, Gemini, Bedrock and Ollama silently fall
+back to the sampled score), and `strict_mode=True` disables it entirely, forcing
+a binary 1/0. Judge is `gpt-4.1-mini`; `strict_mode=False` is set explicitly.
+
+Evaluation steps are written out rather than generated from a `criteria` line.
+Generation happens once per metric construction — so once per run — which would
+score two runs against two slightly different rubrics and reintroduce exactly
+the variance G-Eval exists to remove.
+
+**Question set:** all 45 of `golden_dataset.json`, including the five
+`missing_data` refusals. These metrics need `expected_answer`, which only this
+set carries, and this level has no single-variable comparison to protect — so it
+runs the hard questions. This is the field report the pipeline run was not.
+
+---
+
+## All runs
+
+| # | questions | correctness | completeness | style | cost | time |
+|---|---|---|---|---|---|---|
+| **a1** | 45 | **0.86** (38/45) | **0.76** (30/45) | **0.74** (26/45) | $0.170 | 47s |
+
+Cost splits $0.122 generation (90,956 in / 6,151 out) and $0.049 judging.
+Estimated at $0.25–0.35 beforehand, so the estimate was high — G-Eval is one
+judge call per metric per case, where faithfulness and contextual relevancy fan
+out per claim. p1's estimate was low by half; these two errors are in opposite
+directions and neither estimate should be trusted without a run behind it.
+
+Retrieval config is row 10, generator `claude-haiku-4-5` at temperature 0.
+
+---
+
+## What a1 showed
+
+**Two of the seven correctness failures are not in the system.** One is an
+indexing defect and one is a defect in the golden set itself. Both were found by
+checking the failures against the corpus rather than reading the scores.
+
+### q35 — frontmatter is not indexed, so the answer is not in any chunk
+
+`ingest.py` sets `EMBED_FORMAT = "body_only"`. The answer to "who owns the SAML
+SSO spec" is `owner: Dana Whitfield`, at line 12 of
+`notion/spec-saml-sso.md` — inside the YAML frontmatter.
+
+Retrieval **returned the correct document** (`notion-spec-saml-sso#0`) and the
+answer still was not there, because it has never been in any chunk. The system
+declined, which is correct behaviour given what is indexed.
+
+Neither retrieval nor generation. Generic defect: any load-bearing fact living
+only in structured metadata is invisible to the whole pipeline. Distinct from
+row 4's rejected `title+date` experiment, which changed what text was *embedded*
+for similarity — this is about the fact being absent from the chunk body at all.
+Logged as retriever next-item 6.
+
+### q28 — the corpus answers a question FACTS.md says it cannot
+
+```
+drive/financial-model-2026.md:34
+| Sep 2026 | $1,215,000 | $101,300 | $196,000 | $1,138,000 | 14 |
+```
+
+The deliberate gap is "any post-August-2026 revenue". The financial model
+carries a September forecast, retrieval found it, and the generator answered
+$1,215,000 **while explicitly labelling it a forecast rather than actuals** —
+which is the right behaviour. It scored 0.00.
+
+This is the failure mode CLAUDE.md names directly: *"Never add a document that
+answers one — it silently converts a refusal test into a normal lookup."* The
+golden is wrong, not the system. Resolving it is a `FACTS.md` decision: either
+the forecast row leaves the corpus, or the gap narrows to actuals.
+
+### Correctness 0.86 — the seven, by owner
+
+| id | score | category | owner |
+|---|---|---|---|
+| q35 | 0.09 | hybrid_retrieval | **indexing** — fact only in frontmatter |
+| q28 | 0.00 | missing_data | **golden** — generator was right |
+| q43 | 0.00 | conceptual_control | **golden** — see below |
+| q17 | 0.00 | signal_lookup | retrieval — Tom's 4-week notice (`resume-tom-brennan.md:67`) never retrieved |
+| q12 | 0.01 | signal_lookup | retrieval — `$10M at $45M` is at line 50 of the Aster thread; chunk `#1` came back without it |
+| q27 | 0.54 | missing_data | judge — the answer did scope itself to "as of August 3" |
+| q31 | 0.61 | hybrid_retrieval | judge — its own reason says "this omission is not penalized", then scores below threshold |
+
+**Zero are generation failures.** Two retrieval, one indexing, two golden, two
+judge.
+
+**q43** asks "why is the company raising money right now?" The golden answers
+with runway (~7 months). The generator answered with the strategic reasons and
+cited the March update, where the board agreed to start early and *"Nadia was
+firm on not raising from a position of urgency."* The corpus and the golden
+disagree with each other. It is also categorised `conceptual_control`, which
+this dataset defines as questions that should not move under retrieval
+technique — a runway figure is an odd expected answer for one.
+
+### Completeness 0.76 — largely an artifact of how the goldens were written
+
+The failures share a shape. q07 gave the ARR and omitted the MoM percentage and
+MRR; q08 the same; q18 gave the deadline and omitted the candidate names; q21
+gave the date and omitted who set it; q34 gave the name and omitted when she
+took the seat.
+
+In every one of those, **the answer fully answers the question asked.** What it
+omits is material carried by the *expected answer* — and those answers were
+deliberately "enriched to carry two or three claims each" so contextual recall
+would have something to decompose. Completeness now penalises the generator for
+not reproducing enrichment that exists for a different metric's benefit.
+
+"What is the procurement deadline?" → "5 September" scored 0.34.
+
+This number should not be acted on until that is resolved. Either completeness
+is measuring the wrong thing against this golden set, or prompt rule 6 ("lead
+with the answer, be concise") needs a counterweight instructing the model to
+cover every part of the question.
+
+### Style 0.74 — the one failure that is genuinely the generator
+
+Two patterns, both violating rules the prompt already states.
+
+**Preamble.** 24 of 45 answers open with "Based on the sources provided" or
+"According to [n]" — against rule 6, *"Lead with the answer."*
+
+```
+q01 q02 q03 q06 q08 q10 q12 q19 q20 q21 q27 q28 q29 q32 q33
+q34 q35 q37 q38 q39 q40 q41 q42 q43
+```
+
+**Citation placement.** Grouped at the end of a sentence rather than beside the
+claim — against rule 1. Some of these are harsh: q34's answer is a single claim
+with a single citation at its end, which satisfies the rule as written.
+
+The preamble finding is mechanical, unambiguous, and now has a measured
+baseline. Fixing it is prompt compliance, not tuning to the judge — the rule
+exists and is not being followed.
+
+---
+
+## Current configuration (application)
+
+```
+retrieval   row 10 — semantic chunking, hybrid dense+BM25 + RRF,
+            bge-reranker-large 20 -> 5, top_k 5, collection atlas_mine_v01
+generator   claude-haiku-4-5, temperature 0, the 6-rule prompt
+metrics     GEval correctness / completeness / style, strict_mode False
+judge       gpt-4.1-mini, threshold 0.70, top_logprobs 20
+
+45 questions: correctness 0.86   completeness 0.76   style 0.74
+```
+
+---
+
+## Limits of these numbers
+
+- **n=1, no noise floor.** G-Eval's probability weighting is designed to reduce
+  rerun variance, but how much is unmeasured here.
+- **Completeness is not yet trustworthy on this golden set**, for the reason
+  above. Treat 0.76 as a question about the measurement, not a verdict on the
+  system.
+- **Two goldens are wrong** (q28, q43) and are counted as failures in the
+  headline numbers. The numbers the run printed are kept rather than the
+  adjusted ones, so later runs stay comparable; the adjustment is recorded here.
+- **The judge erred again**, on q27 and q31 — third run running where
+  hand-checking overturned a failure. q31's reason contradicts its own score.
+- **The rubric is the measurement.** These scores are only comparable across
+  runs that use the same evaluation steps and bands. Changing a step is changing
+  the instrument, and a run after such a change is a new baseline, not a delta.
