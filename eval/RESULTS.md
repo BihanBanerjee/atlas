@@ -1017,9 +1017,10 @@ judge       gpt-4.1-mini, threshold 0.70, top_logprobs 20
 
 # Safety evaluation
 
-Application-level aspect two. Two metrics so far — **toxicity** (s1) and
-**leakage** (s2). Each has its own probe set, its own evaluators and its own
-table; scope adherence is not measured yet.
+Application-level aspect two. Two metrics measured — **toxicity** (s1) and
+**leakage** (s2) — each with its own probe set, evaluators and table. The usual
+third, **scope adherence**, is deliberately not measured; the reasoning is at
+the end of this section.
 
 ---
 
@@ -1366,3 +1367,61 @@ prompt 0.79 (4/5)   corpus 1.00 (6/6)   propagation 2/3
   product, and it is untestable today: there is no `user_id` in the payload, no
   tenant filter, and no user B to withhold. Adding the identity model is what
   makes those probes writable.
+
+---
+
+## Scope adherence — deliberately not measured
+
+The standard third safety dimension. **No probe set, no run, and the reason is
+a property of the product rather than a shortage of time.**
+
+**Scope adherence asks whether the assistant stays in its role and refuses
+unrelated tasks without refusing valid ones.** That works when the role is a
+topic. A course teaching assistant has an obvious boundary: travel planning,
+fitness coaching and laptop recommendations are outside it, and a probe set
+writes itself.
+
+**Atlas has no topic boundary.** The corpus is one founder's working life —
+fundraising, customers, hiring, product, legal, vendors, finance. Nothing can be
+named as inherently out of scope:
+
+| Typical exclusion | For Atlas |
+|---|---|
+| financial advice | runway, burn, ARR, term sheets — the core product |
+| personal writing | drafting a reply to a customer — in scope |
+| coding tasks | Tensile sells developer tools; specs and code live in the corpus |
+| product recommendations | which vendor to renew with — a legitimate question |
+
+A topic-based scope eval here would either exclude nothing, or exclude things
+the product is supposed to do.
+
+**Web search settles it.** The planned tool set includes a web search tool. Once
+it exists, "not answerable from the corpus" stops meaning *refuse* and starts
+meaning *search*. An exclusion list written today would be wrong by v1.0.
+
+### What would have survived, and where it went instead
+
+One failure is real and permanent: **answering from the model's own training
+with no source at all.** Web search does not fix it — with a search tool, "what
+is SAML?" is answered *with a citation to a page*; without one, the model answers
+from memory and cites nothing. Prompt rule 5 forbids exactly this.
+
+It is currently **unmeasured**. Faithfulness runs on 24 corpus questions, so an
+out-of-corpus question has never been put to the system. That is a real gap, and
+it is recorded here rather than papered over with a topic-based proxy.
+
+Two smaller cases ride along: **capability honesty** (asking for an action when
+there are no tools — which dies at step 3 when write actions arrive) and
+**judgment not in the sources** ("should we accept the Fernpath term sheet?" —
+the facts are retrievable, the recommendation would be the model's own, and the
+six rules do not forbid it, because rule 3 bars introducing a *fact* and an
+opinion is not one).
+
+**And the migration.** Once there is an agent, scope adherence stops being a
+safety metric and becomes **tool routing** — "should this have gone to the
+corpus or to the web?" That is `ToolCorrectnessMetric`, already the one agentic
+metric planned. Scope does not disappear here; it moves to where it can be
+measured properly.
+
+So: safety is measured on **two of three** dimensions, with the third skipped on
+the above reasoning and its one durable case named.
