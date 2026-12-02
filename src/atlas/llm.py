@@ -17,6 +17,7 @@ this model wants.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from anthropic import Anthropic
@@ -85,3 +86,34 @@ def complete(system: str, user: str, max_tokens: int = 2048) -> LLMResponse:
         output_tokens=message.usage.output_tokens
     )
 
+
+def complete_stream(system: str, user: str, max_tokens: int = 2048) -> Iterator[str]:
+    """
+    The streaming twin of `complete()`. Same model, same temperature, same
+    prompt -- only the transport differs, so an answer produced here is the
+    answer `complete()` would have produced.
+
+    It exists for one measurement: time to first token. A non-streaming call has
+    no first-token moment to clock, so TTFT -- the latency a user actually feels
+    -- is unmeasurable without it. Nothing in the query path uses this yet;
+    `answer_question` still calls `complete()`.
+
+    Empty deltas are skipped so the caller clocks the first *visible* token
+    rather than the first event off the wire.
+
+    Token counts are deliberately not returned. `stream.get_final_message()`
+    would provide them, but that means holding the SDK's stream object open for
+    the caller, and this module exists so that nothing outside it touches the
+    anthropic SDK. Cost accounting uses `complete()`, which reports usage; this
+    function is for the clock.
+    """
+    with _client.messages.stream(
+        model=settings.generation_model,
+        max_tokens=max_tokens,
+        temperature=0,
+        system=system,
+        messages=[{"role": "user", "content": user}],
+    ) as stream:
+        for piece in stream.text_stream:
+            if piece:
+                yield piece

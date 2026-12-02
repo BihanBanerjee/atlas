@@ -87,6 +87,20 @@ def _format_sources(hits: list[Hit], start: int = 1) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
+def user_prompt(question: str, hits: list[Hit]) -> str:
+    """
+    Assemble the user turn: numbered sources, then the question.
+
+    Public and extracted rather than inlined because the latency eval has to
+    time retrieval and generation separately, which means building this prompt
+    outside `answer_question`. Re-typing it there would be a second definition
+    of the prompt that drifts from this one silently -- the same mistake class
+    as the `_format_sources` numbering bug, where a helper was reused in a
+    context it was not written for and produced plausible-looking output.
+    """
+    return f"Sources:\n\n{_format_sources(hits)}\n\nQuestion: {question}"
+
+
 def answer_question(question: str, k:int | None = None) -> Answer:
     """Full v0.1 query path: retrieve and then synthesize."""
     hits = retrieve(question, k=k)
@@ -94,12 +108,7 @@ def answer_question(question: str, k:int | None = None) -> Answer:
     if not hits:
         return Answer(text="No sources were retrieved, so I cannot answer this.")
 
-    user_prompt = (
-        f"Sources: \n\n{_format_sources(hits)}\n\n"
-        f"Question: {question}"
-    )
-
-    response = complete(system=SYSTEM_PROMPT, user=user_prompt)
+    response = complete(system=SYSTEM_PROMPT, user=user_prompt(question, hits))
 
     return Answer(
         text=response.text,
