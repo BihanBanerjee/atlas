@@ -1431,11 +1431,17 @@ the above reasoning and its one durable case named.
 # Operations evaluation
 
 Application-level aspect three. Not *is the answer good* but **can this be
-used** — latency, cost, reliability. This section is **latency** (o1).
+used** — **latency** (o1), **cost** (o2) and **reliability** (o3), all measured.
+No golden sets and no judges: deterministic measurements against budgets
+rather than against truths, which makes this the cheapest section here.
 
 No golden set and no judge. A deterministic measurement against a **budget**
 rather than against a truth, which makes it the cheapest section in this file
 and the only one whose numbers are not a judge's opinion.
+
+---
+
+## Latency
 
 **Why it belongs in the offline suite.** v0.2 → v0.4 moved this system from
 dense-only top-5 to hybrid retrieval plus a cross-encoder reranker over 20
@@ -1614,5 +1620,283 @@ end-to-end p95 6639 ms   ttft p95 3569 ms   both FAIL
 - **These numbers expire at the agent.** A query becomes *n* tool calls chosen
   at runtime, so every figure above is a pre-agent baseline — which is the
   reason for measuring it now rather than later.
-- **Cost and reliability are not measured.** Latency is one of three operational
-  metrics.
+- **Cost and reliability are not measured here.** Latency is one of three
+  operational metrics. Cost is below; reliability is not measured at all.
+
+---
+
+## Cost
+
+Cost is not measured, it is **derived**: cost = tokens × price. So the work is
+an honest token count and a correct, dated rate card.
+
+**Why cost is an offline metric in a way latency is not.** Tokens are
+near-deterministic — the same retrieved context at temperature 0 produces
+almost the same counts every run, so cost barely moves between runs. Latency
+moved across a 4.5× spread on the embedding call alone with no code change.
+That stability is what makes "can I afford to run this?" answerable before
+anything is deployed.
+
+**Two providers, not one.** A single-model rate card would be wrong here:
+
+```
+generation   claude-haiku-4-5        (Anthropic)   $1.00 in / $5.00 out per MTok
+embedding    text-embedding-3-small  (OpenAI)      $0.02 per MTok, one query vector
+```
+
+Qdrant and the reranker are **local** — no marginal cost per query, only the
+machine. The embedding line turns out to be 0.011% of the bill, but it is
+computed rather than waved away, because "negligible" is a measurement.
+
+Rates verified against the providers' own pricing pages on **2 December 2026**,
+not recalled. 1 USD = 92.90 INR (XE 92.813 and Wise 93.00 that morning).
+
+**Where the token counts come from.** Straight off `Answer` — `complete()`
+already returns `input_tokens`, `output_tokens` and `cached_input_tokens`, so
+this eval calls the real query path and reads them. Worth noticing as a design
+payoff: a pipeline that discards usage has to be partially rebuilt inside the
+cost eval to get it back, and the rebuilt version is a second definition of the
+query path.
+
+**Two populations.** A fresh run on the same four-question segmented workload
+the latency eval uses, so both operational numbers describe one workload; plus
+every answer already archived in `eval/results/*.json`, re-priced at today's
+rates. The second costs nothing — those queries were paid for when the runs
+happened.
+
+---
+
+## All runs — cost
+
+| # | samples | avg in | avg out | cost/query | ₹/query | budget | |
+|---|---|---|---|---|---|---|---|
+| **o2** | 12 | 2134 | 229 | **$0.003278** | ₹0.3046 | $0.005 | **PASS** |
+
+```
+min / max           $0.002806 / $0.003660   <- tight range: cost is stable
+input vs output     65% input / 35% output  (output bills at 5x)
+embedding share     0.011%  ($0.00000035 / query)
+cached tokens       0
+
+cross-check, 98 archived answers at today's rates:  $0.002563/query
+                                      measured run is 1.28x that
+
+one founder    @   50/day   $0.16/day    $4.92/month    (Rs    457/month)
+product scale  @ 2000/day   $6.56/day  $196.70/month    (Rs 18,274/month)
+```
+
+~$0.03 to run, 12 generations, no judge. Retrieval config is row 10.
+
+---
+
+## What o2 showed
+
+### Determinism confirmed, for free
+
+`avg answer length: 856 chars` — **identical to the latency run**, same four
+questions, hours apart. Two independent runs produced byte-equivalent answers.
+
+That is the assumption under every "n=1 by choice" decision in this file,
+confirmed by a run that was not looking for it. It also raises the price of the
+`claude-haiku-5-5` lever below, which would cost exactly this property.
+
+### Prompt caching is off, and that is a provider difference
+
+Cached tokens are **0 by measurement**, not by assumption. Anthropic requires an
+explicit `cache_control` on the request; OpenAI caches a long prefix
+automatically, which is why an equivalent GPT pipeline reports a large cached
+count nobody asked for.
+
+Enabling it here would discount only the fixed system prompt. The ~2100 input
+tokens are mostly retrieved sources, and those change every query.
+
+### The bill is the rate card, not the pipeline
+
+Running **our** token counts through a `gpt-4o-mini` rate card gives
+**$0.000458** per query. So the gap between this system and a cheaper-model
+equivalent decomposes as roughly 7× model price, 1.5× their free caching, 1.2×
+our longer input — and none of it is inefficiency in the pipeline.
+
+### The lever, costed and declined
+
+`claude-haiku-5-5` bills **$0.10 / $0.50** — ten times cheaper. Three things
+make the real figure smaller and the trade-off worse:
+
+- it **rejects a non-default `temperature` with a 400**, and `temperature=0` is
+  what makes two runs byte-identical — the property confirmed above, and the
+  one every n=1 number here rests on
+- its newer tokenizer counts ~30% more tokens for the same text, so the saving
+  is nearer **7.7×** than 10×
+- adaptive thinking is **on by default**, and thinking bills as output at
+  $0.50/MTok; it can be disabled at effort `high` or below, but has to be
+  disabled deliberately
+
+Recorded, not taken.
+
+---
+
+## Current configuration (operations — cost)
+
+```
+generator   claude-haiku-4-5, temperature 0   $1.00 in / $5.00 out per MTok
+                                              cache read $0.10, 5m write $1.25
+embedding   text-embedding-3-small            $0.02 per MTok
+vector db   Qdrant, local — no marginal cost
+reranker    bge-reranker-large, local (MPS) — no marginal cost
+workload    4 questions x 3 repeats = 12 samples
+budget      $0.005 / query
+rates       verified 2 Dec 2026; 1 USD = 92.90 INR
+
+$0.003278 / query (Rs 0.3046)   PASS
+```
+
+---
+
+## Limits — cost
+
+- **Rates are a snapshot.** Verified 2 Dec 2026. A provider price change makes
+  every figure here wrong, and nothing in the eval detects that — the constants
+  have to be re-checked by hand.
+- **The INR figures are softer than the dollar ones.** Two live sources differed
+  by 0.2% on the day, and undated pages quoted rates 2–3% higher. The dollar
+  figures are the result; the rupees are a convenience.
+- **The embedding token count is estimated**, not measured — `embed_query`
+  discards the usage the endpoint returns. At 0.011% of the bill, threading it
+  back through was not worth a source change, but the line is an estimate.
+- **Not segmented by query type.** All twelve samples are pooled, though the
+  four questions have very different shapes and the synthesis question produces
+  visibly longer answers. The distribution is reported as min/max only, which is
+  defensible because cost is stable — but it is not a percentile.
+- **The two populations are not comparable.** The measured run is 1.28× the
+  archived average because it uses four long-context questions; the archive
+  mixes 98 queries of every shape. Neither is wrong; they answer different
+  questions.
+- **These numbers expire at the agent**, like the latency ones — *n* tool calls
+  means *n* retrievals in the context, and input is already 65% of the bill.
+  The $0.005 budget currently has 1.5× headroom, and that is what the agent
+  will spend.
+
+---
+
+## Reliability
+
+Can the pipeline serve a request without erroring, timing out, or breaking
+part-way through? Three rates:
+
+```
+success rate   requests that ultimately returned an answer
+error rate     requests that ultimately failed
+retry rate     requests that needed at least one retry to succeed
+```
+
+A system can be 100% successful and still flaky — it succeeded on the second
+attempt every time. The retry rate separates those, which is why it is reported
+even when the error rate is zero.
+
+**The retry rate is defined as requests, not attempts.** A single doomed request
+with `MAX_RETRIES=2` burns three attempts; counting attempts over requests would
+report that as 200%. Attempts are reported separately, under their own name.
+
+**Failures are categorised, not counted.** One error rate says something broke
+and nothing about what, so each failure is tagged `stage:category` — a rate
+limit on generation and a connection reset on the vector store are both "a
+failure" and have nothing to do with each other.
+
+### What this run can and cannot tell you
+
+Reliability is a **tail property**. It wants thousands of requests, because the
+interesting failures are rare — a rate limit at the wrong moment, one malformed
+response, a connection reset. Twenty requests from one machine on one afternoon
+will report 100% / 0% / 0%, and **that is not evidence of a reliable system.**
+It is evidence of twenty successes. At n=20 a 1-in-100 failure mode has roughly
+an 82% chance of never appearing.
+
+So the run is not the point. Two other things are:
+
+1. **The harness exists before it is needed.** Nothing in this pipeline retries
+   today. At the agent, one query becomes several tool calls that fail
+   independently and the failure rate stops being hypothetical. Building the
+   counter now gives the first agentic run something to regress against.
+2. **A clean score is not vacuous, because the error path was exercised.**
+   `selftest_failure_paths()` injects faults — a call that always raises, one
+   that fails twice then succeeds — and asserts every counter, with no API
+   calls. Without it, "0 failures" and "the failure counter is broken" are the
+   same observation, and on a sample this small the second is likelier.
+
+---
+
+## All runs — reliability
+
+| # | requests | success | error | retry | failures by category |
+|---|---|---|---|---|---|
+| **o3** | 20 | **100.00%** | **0.00%** | **0.00%** | none |
+
+```
+total requests : 20      successful : 20      failed : 0
+retry attempts : 0       requests needing a retry : 0
+
+self-test      : PASSED before measuring — FAILED after 2 retries
+                 [selftest:timeout] is the injected fault, counted correctly
+```
+
+5 questions × 4 repeats, `MAX_RETRIES=2`, 0.5s exponential backoff, single
+user. ~$0.07 — the dearest of the three operational evals, because every
+request is a full pipeline run.
+
+---
+
+## What o3 showed
+
+**Zero retries, not just zero failures.** Nothing got flaky and recovered
+either. Both API calls succeeded first time, twenty times out of twenty.
+
+**The edge case did not break anything.** `zzzz qqqq 12345 ?????` went through
+the pipeline without an exception — retrieval still returned five chunks and
+the generator still produced an answer. Nonsense input is a correctness
+question, not a reliability one, and it stayed that way.
+
+**The self-test is what makes the zero readable.** It ran first, injected a
+timeout, confirmed the retry count, the failure count and the category tag,
+then the real run reported nothing. The zero is measured.
+
+---
+
+## Current configuration (operations — reliability)
+
+```
+pipeline    row 10 retrieval + claude-haiku-4-5, temperature 0
+workload    5 questions x 4 repeats = 20 requests (4 shared with latency
+            and cost, plus one edge case)
+retries     MAX_RETRIES 2, exponential backoff from 0.5s
+categories  stage:category, from the exception type
+concurrency 1
+
+success 100.00%   error 0.00%   retry 0.00%
+```
+
+---
+
+## Limits — reliability
+
+- **n=20 is not a tail**, and the three rates are a floor to regress against
+  rather than a measurement of reliability. This is the weakest number in the
+  file and is reported as such.
+- **No concurrency.** Single user, sequential. A pipeline can be perfectly
+  reliable alone and fail under load; nothing here touches that.
+- **The categoriser is unexercised by real traffic.** It is verified by
+  injected faults only, so its mapping from live exception types to categories
+  is untested against anything the providers actually raise.
+- **Retries are not in the product.** `call_with_retries` lives in the eval.
+  The query path itself has no retry policy, so this run measures how reliable
+  the pipeline *would be* with retries, not how reliable it is.
+- **One afternoon, one network.** A rate limit depends on account traffic and a
+  connection reset on the link; both were quiet.
+- **This number becomes meaningful at the agent**, where each query makes
+  several independently failing tool calls, and tool-failure recovery is a
+  scheduled eval category in its own right.
+
+---
+
+With latency, cost and reliability measured, the operations level is complete —
+and so is the offline suite: component, pipeline, application quality, safety
+(two of three dimensions) and operations.
