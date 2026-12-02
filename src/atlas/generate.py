@@ -67,6 +67,7 @@ class Answer:
     hits: list[Hit] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    cached_input_tokens: int = 0
 
 
 def _format_sources(hits: list[Hit], start: int = 1) -> str:
@@ -116,4 +117,5 @@ def answer_question(question: str, k:int | None = None) -> Answer:
         hits=hits,
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,
+        cached_input_tokens=response.cached_input_tokens,
     )

@@ -32,6 +32,11 @@ class LLMResponse:
     text: str
     input_tokens: int
     output_tokens: int
+    # Cache reads bill at 0.1x the input rate on this model. Nothing sends
+    # `cache_control` yet, so this is 0 on every call -- it is reported rather
+    # than assumed, so the cost eval measures the fact instead of asserting it,
+    # and so enabling caching needs no change here.
+    cached_input_tokens: int = 0
 
 
     @property
@@ -83,7 +88,8 @@ def complete(system: str, user: str, max_tokens: int = 2048) -> LLMResponse:
     return LLMResponse(
         text=text,
         input_tokens=message.usage.input_tokens,
-        output_tokens=message.usage.output_tokens
+        output_tokens=message.usage.output_tokens,
+        cached_input_tokens=message.usage.cache_read_input_tokens or 0,
     )
 
 
