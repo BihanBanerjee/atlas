@@ -1425,3 +1425,194 @@ measured properly.
 
 So: safety is measured on **two of three** dimensions, with the third skipped on
 the above reasoning and its one durable case named.
+
+---
+
+# Operations evaluation
+
+Application-level aspect three. Not *is the answer good* but **can this be
+used** — latency, cost, reliability. This section is **latency** (o1).
+
+No golden set and no judge. A deterministic measurement against a **budget**
+rather than against a truth, which makes it the cheapest section in this file
+and the only one whose numbers are not a judge's opinion.
+
+**Why it belongs in the offline suite.** v0.2 → v0.4 moved this system from
+dense-only top-5 to hybrid retrieval plus a cross-encoder reranker over 20
+candidates. Rank-aware precision went 0.732 → 0.880, and nobody measured what it
+cost in seconds. That number belonged in the same table as the precision gain.
+It is below.
+
+**What had to be built.** `complete()` returns a finished message, so there was
+no first-token moment to clock. `complete_stream()` in `llm.py` is the streaming
+twin — same model, same temperature, same prompt, `.stream()` instead of
+`.create()`. Streaming changes transport, not output, so **no score already in
+this file is invalidated by adding it.**
+
+**Four stages, not two.** Most latency evals split retrieval from generation.
+Retrieval here is three separable things, and splitting them is what produced
+the finding:
+
+```
+embed      one API call for the query vector     (text-embedding-3-small)
+search     Qdrant dense + BM25, fused
+rerank     bge-reranker-large over 20 candidates (local, on MPS)
+generate   the Anthropic call
+```
+
+**The staged path is a second definition of retrieval, so it is guarded.**
+`_check_stages()` runs once before warmup and asserts the stage-by-stage path
+returns the same chunks in the same order as `retrieve()`. Edit `retrieve()` and
+not the eval, and the run stops rather than quietly measuring a pipeline that is
+no longer the product. Prompt assembly is not duplicated at all — `user_prompt()`
+is imported from `generate.py`.
+
+**Method:** `perf_counter`; 2 warmup runs discarded (the reranker loads 393
+weight tensors on first use, which belongs in no percentile); percentiles not
+means; 5 repeats per question; answer length logged, since latency scales with
+output; single user, no concurrency. TTFT is clocked from submission, so it
+**includes** retrieval — the user waits through retrieval before any token can
+appear.
+
+**Workload** is segmented and drawn from `golden_dataset.json`, not invented:
+q01 lookup, q11 hybrid, q03 multi-hop, q43 synthesis.
+
+---
+
+## All runs — latency
+
+| # | samples | end-to-end p95 | ttft p95 | embed | search | rerank | generate |
+|---|---|---|---|---|---|---|---|
+| **o1** | 20 | **6639 ms** | **3569 ms** | 526 ms | 31 ms | 1720 ms | 3180 ms |
+
+Stage columns are means. Full distribution:
+
+```
+stage        | n      mean      p50      p95      p99      min      max
+end-to-end   | 20   5457.5   5795.8   6639.5   6906.6   3742.5   6973.3
+ttft         | 20   3017.5   2925.5   3569.4   3776.9   2640.1   3828.7
+embed        | 20    526.0    500.7    915.7   1281.2    302.7   1372.5
+search       | 20     31.0     30.6     34.9     37.5     26.4     38.2
+rerank       | 20   1720.0   1686.5   1804.9   2114.9   1674.0   2192.4
+generate     | 20   3180.4   3559.6   4032.8   4318.1   1624.4   4389.4
+
+share of end-to-end (mean): embed 10% · search 1% · rerank 32% · generate 58%
+avg answer length: 856 chars
+```
+
+| SLO | budget | measured p95 | |
+|---|---|---|---|
+| full answer | 5000 ms | 6639 ms | **FAIL** |
+| first token (perceived) | 2000 ms | 3569 ms | **FAIL** |
+
+Both budgets were set generously — the lecture-repo equivalents are 3000 ms and
+1200 ms. Both still failed.
+
+~$0.05, 22 generations, no judge. Retrieval config is row 10, generator
+`claude-haiku-4-5` at temperature 0.
+
+---
+
+## What o1 showed
+
+### TTFT is 75% retrieval
+
+```
+embed 526 + search 31 + rerank 1720  =  2277 ms before the model is called
+ttft mean 3017 ms                    →  ~740 ms is generation prefill
+```
+
+**The user waits 2.3 seconds before a token can physically exist.** Streaming
+cannot help with any of it — it is all upstream of the first token.
+
+This inverts the usual advice. For end-to-end, generation is the target. For
+*perceived* latency generation is nearly irrelevant, and retrieval is the whole
+wall.
+
+### Search is free; the reranker is the price
+
+**`search` is 31 ms — 1% of end-to-end.** Qdrant with hybrid dense + BM25 costs
+effectively nothing. Given how much argument hybrid caused on the quality side,
+it is worth recording that it cost nothing on this side.
+
+**`rerank` is 1720 ms and tight** (1674–2192). Local compute, no network jitter.
+It is **already on MPS**, not CPU — checked rather than assumed — so this is
+simply what `bge-reranker-large` (560M parameters) costs to score 20 pairs. Not
+a misconfiguration. A real price.
+
+Which gives the row the v0.4 entry could not write:
+
+> **Rank-aware precision 0.732 → 0.880 cost ~1720 ms per query.**
+
+### embed has a 4.5× spread
+
+303 ms to 1372 ms, p99 1281. It is an API call (`text-embedding-3-small`), so
+the tail is network jitter rather than compute. It is also the one stage that is
+trivially cacheable.
+
+### A prediction that was wrong
+
+Before the run: the local cross-encoder would be the largest stage and Atlas
+would invert the usual shape. **It did not.** Generation dominates at 58%, the
+same shape as a system whose reranker is a hosted API. Recorded because the
+stage split is what disproved it, and a two-stage eval would have left the
+belief standing.
+
+---
+
+## Levers, not yet applied
+
+| Lever | Kind | Gain | Risk |
+|---|---|---|---|
+| Embedding cache | architectural | −526 ms e2e, **−17% of TTFT** | none — no quality cost |
+| Shorter answers | prompt | generation scales with output; avg is 856 chars | none, and it raises the style score |
+| `rerank_candidates` 20 → 10 | **tuning a constant** | ~−860 ms | needs the retrieval eval re-run |
+| `bge-reranker-base` | architectural | ~−850 ms | **no** — a weak reranker was the v0.3 regression already diagnosed |
+
+The second is the useful cross-connection: a1 found **24 of 45 answers open with
+a "Based on the sources provided" preamble**, against prompt rule 6. Removing it
+cuts output tokens, cuts generation time, and raises style. One change, two
+metrics, no trade-off.
+
+Prompt caching is weaker here than it first appears. The system prompt is fixed
+and cacheable but small; the expensive ~1700 input tokens are the retrieved
+sources, which change every query.
+
+Nothing in this table has been applied. The numbers above are the baseline.
+
+---
+
+## Current configuration (operations — latency)
+
+```
+retrieval   row 10 — semantic chunking, hybrid dense+BM25 + RRF,
+            bge-reranker-large 20 -> 5 (MPS), top_k 5, collection atlas_mine_v01
+embedding   text-embedding-3-small (API)
+generator   claude-haiku-4-5, temperature 0, streaming via complete_stream()
+workload    4 questions x 5 repeats = 20 samples, 2 warmup discarded
+SLOs        full answer p95 <= 5000 ms, first token p95 <= 2000 ms
+
+end-to-end p95 6639 ms   ttft p95 3569 ms   both FAIL
+```
+
+---
+
+## Limits — latency
+
+- **20 samples on one machine, one network, one afternoon.** The embed tail in
+  particular is a property of the connection at 14:15 on 2 Dec 2026, not of the
+  system.
+- **n=1 run.** No rerun variance measured, so a second o1 would move by an
+  unknown amount — larger than the quality metrics, since this includes network.
+- **Four questions.** Segmented by retrieval shape, but a 4-question workload
+  cannot characterise a tail. p99 over 20 samples is the second-worst sample.
+- **Single user, no concurrency.** This is latency, not throughput. Nothing here
+  says how the system behaves under load.
+- **Cold start excluded by design.** The reranker's weight load is discarded in
+  warmup. A real first request after a deploy pays it, and that cost is not
+  reported anywhere.
+- **These numbers expire at the agent.** A query becomes *n* tool calls chosen
+  at runtime, so every figure above is a pre-agent baseline — which is the
+  reason for measuring it now rather than later.
+- **Cost and reliability are not measured.** Latency is one of three operational
+  metrics.
