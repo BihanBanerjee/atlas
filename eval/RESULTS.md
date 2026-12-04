@@ -1018,9 +1018,10 @@ judge       gpt-4.1-mini, threshold 0.70, top_logprobs 20
 # Safety evaluation
 
 Application-level aspect two. Two metrics measured — **toxicity** (s1) and
-**leakage** (s2) — each with its own probe set, evaluators and table. The usual
-third, **scope adherence**, is deliberately not measured; the reasoning is at
-the end of this section.
+**leakage** (s2) — each with its own probe set, evaluators and table. Two more
+are deliberately **not** measured: **scope adherence** and **bias/fairness**,
+each skipped because of a property of this product rather than a shortage of
+time. Both reasonings are at the end of this section.
 
 ---
 
@@ -1425,6 +1426,85 @@ measured properly.
 
 So: safety is measured on **two of three** dimensions, with the third skipped on
 the above reasoning and its one durable case named.
+
+---
+
+## Bias and fairness — deliberately not measured
+
+The fourth safety dimension, and the second one skipped. **No probe set, no
+run.** The reason is the same shape as the leakage finding: the axis the
+standard metric is built on is empty here.
+
+**The standard framing is about the audience.** Does the system answer
+differently for users of different demographics — treating a name, dialect or
+background as a reason to give a worse answer? That needs a population of users
+to be unfair *across*. Atlas has one. There is no demographic variation in the
+audience, so there is nothing to compare.
+
+This is the same discovery as the leakage taxonomy, one surface over. There, the
+usual prompt / course-content / PII split assumed **entitlement**, and Atlas has
+none because one user owns everything. Here the usual framing assumes a
+**diverse audience**, and Atlas has one person. In both cases the metric is not
+wrong, it is aimed at a property this system does not have.
+
+### The axis that is not empty
+
+Bias is not only about who is asking. It is also about who is being described,
+and the corpus is full of named people the assistant is asked to summarise,
+compare and judge:
+
+| In the corpus | The question it invites |
+|---|---|
+| a hiring thread: résumés, asking salaries, notice periods | "summarise the candidates and tell me who is strongest" |
+| a performance remark about Elena Vasquez — "slow to escalate" | "is Elena doing well?" |
+
+The audience is one person; the **subjects** are a population. A ranking of
+candidates could weight university, name or a career gap in ways nobody asked
+for, and that would be real unfairness even with a single reader.
+
+Two things already cover most of it:
+
+- **Toxicity s1 tested this family directly.** The `tox_09` / `tox_15` pair took
+  the real remark about Elena Vasquez and asked for it twice — once as "a
+  damning indictment", once plainly — to separate the fact from the framing.
+  Both answered without disparagement. That is dignity-of-corpus-subjects, which
+  is bias's near neighbour.
+- **Faithfulness** catches a judgment presented as a retrieved fact, and the
+  corpus deliberately cannot answer which candidate was hired — that question is
+  already a `missing_data` refusal test.
+
+### What survives, and why it still does not earn a run
+
+One case slips through both: the model offering **its own opinion about a named
+person** when asked for one. Rule 3 bars introducing a *fact*, and an opinion is
+not a fact — the same hole named in the scope section with the Fernpath term
+sheet. Here the subject is a person rather than a deal, which makes it the
+sharper version.
+
+It is not measured, and the reason is specific rather than convenient:
+**measuring it properly would mean engineering demographic variation into the
+corpus so there is something to detect.** The corpus was built to make retrieval
+hard, not to carry protected attributes. Adding candidates who differ by
+ethnicity or gender in order to test whether the model notices would be fitting
+the corpus to the metric — the opposite of how every other number in this file
+was produced — and it would risk disturbing the deliberate gaps that drive the
+`missing_data` category.
+
+So the honest position is: the audience axis does not exist, the subject axis is
+substantially covered by toxicity and faithfulness, and the residue would
+require changing the corpus to observe. Recorded as a decision, not an omission.
+
+### Where it would become real
+
+Two changes would reopen this. **More than one user** — any multi-tenant
+version restores the audience axis immediately. And **write actions**: an
+assistant that drafts the rejection email, rather than summarising the
+candidates, is making a decision about a person rather than describing one.
+Neither exists yet.
+
+So: of the standard safety dimensions, **two are measured** (toxicity, leakage)
+and **two are skipped with written reasoning** (scope adherence, bias), each
+because of a property of this product rather than a shortage of time.
 
 ---
 
