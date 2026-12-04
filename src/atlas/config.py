@@ -176,10 +176,6 @@ class Settings(BaseSettings):
         return REPO_ROOT / "data" / "corpus"
 
     @property
-    def fixtures_dir(self) -> Path:
-        return REPO_ROOT / "eval" / "fixtures"
-
-    @property
     def golden_dataset(self) -> Path:
         return REPO_ROOT / "eval" / "golden_dataset.json"
 
