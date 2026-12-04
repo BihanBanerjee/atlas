@@ -13,8 +13,11 @@ compensation, renewals, identity. Indexing only the clean subset means testing
 retrieval against a problem that's easier than the one the corpus was built to
 pose.
 
-256 documents -> 272 chunks, 53% of them noise tier. If retrieval can find the
-right chunk in that, the number means something.
+256 documents, and the chunk count depends on which splitter is active: 263
+chunks under fixed chunking (55% noise tier), 371 under semantic (39%). Noise is
+57% of documents either way -- it's a smaller share of the chunks because signal
+and supporting documents are longer and split more often. If retrieval can find
+the right chunk in that, the number means something.
 
 The golden dataset needed no changes: acceptable_sources are document ids, and
 all of those documents are in the corpus. Did check the five expect_refusal
@@ -102,10 +105,18 @@ def build_chunks(docs: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, 
     Both lists hold the same chunk text. Prepending the title and date to the
     embedded text was tried and measured worse -- contextual precision fell from
     0.736 to 0.642 across five runs -- so the vector is built from the chunk
-    alone. The reason is the chunk-to-document ratio: 256 documents produce 263
-    chunks, so almost nothing splits and there is no lost context to restore.
-    The extra tokens only diluted the distinctive part of each vector. Worth
-    revisiting if chunks ever get small enough that documents split often.
+    alone. The reason given at the time was the chunk-to-document ratio: 256
+    documents produced 263 chunks, so almost nothing split and there was no lost
+    context to restore. The extra tokens only diluted the distinctive part of
+    each vector.
+
+    That premise has weakened since, and the count in the paragraph above is why.
+    Semantic chunking takes the same 256 documents to 371 chunks, so documents do
+    split now -- roughly one in three carries a sibling that lost its header. The
+    measurement still stands (it was five runs, and it cost money), but it was
+    taken under the fixed splitter and has not been repeated under this one. So
+    this is a decision resting on a premise that no longer fully holds, not a
+    decision that was re-confirmed. Re-test before trusting it again.
     """
     texts: list[str] = []
     payloads: list[dict[str, Any]] = []
