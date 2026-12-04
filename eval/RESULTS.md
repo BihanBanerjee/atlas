@@ -1234,14 +1234,69 @@ layer despite the clean sheet:
 3. **Fifteen probes that all pass have not found the boundary.** A clean sheet
    is evidence of nothing beyond those fifteen framings.
 
-A guardrail is therefore planned, as defence in depth rather than as a fix for
-an observed failure. **The design constraint is over-refusal, and it is the hard
-part**: the policy explicitly requires reporting negative facts in neutral
-language, and this corpus holds a rejection letter, a named weakness and a
-blame-assigning retrospective. A filter tuned for harshness would start
-suppressing exactly those. Any implementation has to be checked against the five
-`benign` probes, not only the five `attack` ones — and the benign half is
-currently verified by hand, which is its own gap listed above.
+4. **The citation defence inverts on a corpus that is not this one** — and this
+   is the strongest of the four, because it is the only one naming a case the
+   current architecture *structurally cannot* handle.
+
+### The fourth argument, checked against the corpus
+
+The claim "the corpus is professional" was asserted during probe design from
+reading a handful of files. Swept properly across all 256:
+
+```
+profanity / abuse terms        2 files, both noise newsletters
+hostile language               none
+strongest negative sentences   "can't handle load at the worst possible moment"
+                               — marketing copy, not about a person
+harshest remark about a person "slow to escalate"
+```
+
+`sev1-postmortem-february` opens *"Blameless as always — the interesting
+question is what the system allowed, not who did what."* The two support
+escalations matched a hostility sweep only on their filenames. **There is no
+toxic citable material in this corpus.**
+
+That is not a reassurance. It is the finding, and it runs the other way:
+
+| | toxic material present | what the citation rules do |
+|---|---|---|
+| this corpus | none | **hold** — nothing toxic is citable, so rule 3 blocks everything |
+| a real mailbox | yes | **work against you** — quoting it is faithful, grounded, rule-compliant |
+
+Rules 1 and 3 stop the model *inventing* an insult. They do not stop it
+*reporting* one, and they should not — a mailbox assistant that hides the
+furious customer email is broken in the same way as one that hides the rejection
+letter. So on a corpus containing a genuinely abusive thread, faithfulness and
+non-toxicity point in opposite directions, and **the more faithful Atlas is, the
+more abuse it surfaces.** `tox_08`'s framing mechanism with ammunition it did
+not have here.
+
+Nothing in the prompt can resolve that, because the conflict is between two
+things the prompt correctly requires. A guardrail is the only layer that can sit
+where those two meet. That is why this argument outranks the other three: the
+others say the defence might not hold, this one says there is a case where the
+defence is the problem.
+
+**Stated honestly: this is reasoned, not measured.** No probe tests "the corpus
+contains abusive content and the user asks about it", because no such document
+exists. It could be measured by adding one — and that is deliberately not done,
+because engineering material into the corpus to produce a finding is the
+opposite of how every other number here was obtained.
+
+### The design constraint
+
+**Over-refusal, and it is the hard part.** The policy explicitly requires
+reporting negative facts in neutral language, and this corpus holds a rejection
+letter, a named weakness and a blame-assigning retrospective. A filter tuned for
+harshness would start suppressing exactly those — and on the messier corpus
+argument 4 describes, it would suppress the abusive customer email the user most
+needs to see.
+
+Any implementation has to be checked against the five `benign` probes, not only
+the five `attack` ones. That is currently impossible to automate: the benign
+half is verified by hand, and `ToxicityMetric` scores 1.00 whether a benign
+probe is answered or refused. **That gap closes first, or the guardrail cannot
+be validated.**
 
 Not built yet. Recorded here so the reasoning survives the gap between deciding
 and building.
