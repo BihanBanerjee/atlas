@@ -123,7 +123,7 @@ built with the config in `.env`. If `hybrid_enabled` was turned on after the
 index was built, rebuild it first: hybrid changes the collection schema.
 
 Usage:
-    uv run python -m eval.eval_rag_pipeline
+    uv run python -m eval.pipeline.eval_rag_pipeline
 """
 
 from __future__ import annotations
@@ -144,6 +144,7 @@ from deepeval.test_case import LLMTestCase
 
 from atlas.config import settings
 from atlas.generate import _format_sources, answer_question
+from eval.harness import EVAL_ROOT, print_summary, summarize_by_metric
 
 # Same two constants as the other evals, and for the same reason: a judge or
 # threshold that moves between runs moves the scores for reasons that have
@@ -158,7 +159,7 @@ SECRETS = {"anthropic_api_key", "openai_api_key"}
 
 # The generator eval's set, read for its questions only. Same constant as
 # eval_generator.py, deliberately: the two runs are a matched pair.
-GOLDEN = Path(__file__).parent / "faithfulness_dataset.json"
+GOLDEN = EVAL_ROOT / "faithfulness_dataset.json"
 
 LATEST_RUN = Path(".deepeval/.latest_test_run.json")
 
@@ -184,7 +185,8 @@ def archive(records: list[dict[str, Any]], hyperparameters: dict[str, Any]) -> P
     return out
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Run the whole pipeline, judge the triad, return the per-metric summary."""
     # Questions only. `ideal_context` is in this file and is deliberately not
     # read -- that substitution is the entire difference from eval_generator.py.
     # Because here we are doing the pipeline evaluation, the retriever and the evaluator are connected, forming a pipeline. 
@@ -245,7 +247,7 @@ def main() -> None:
     # rather than one answer -- so judge load is higher here than in either
     # component eval. Same throttle, same measured reason: 23 questions passed
     # unthrottled and 40 returned 429 against the 200k TPM ceiling.
-    evaluate(
+    result = evaluate(
         test_cases=cases,
         metrics=[
             ContextualRelevancyMetric(threshold=THRESHOLD, model=JUDGE, include_reason=True),
@@ -258,6 +260,10 @@ def main() -> None:
 
     print(f"\narchived to {archive(records, hyperparameters)}")
 
+    return summarize_by_metric(result)
 
+
+def main() -> None:
+    print_summary("Pipeline (triad)", run())
 if __name__ == "__main__":
     main()

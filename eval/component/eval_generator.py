@@ -39,7 +39,7 @@ refusal makes almost no claims, so faithfulness scores it trivially high and
 learns nothing. That is a separate concern with its own golden file.
 
 Usage:
-    uv run python -m eval.eval_generator
+    uv run python -m eval.component.eval_generator
 """
 
 from __future__ import annotations
@@ -58,8 +58,9 @@ from atlas.config import settings
 from atlas.generate import SYSTEM_PROMPT, _format_sources
 from atlas.llm import complete
 from atlas.store import Hit
+from eval.harness import EVAL_ROOT, print_summary, summarize_by_metric
 
-GOLDEN = Path(__file__).parent / "faithfulness_dataset.json"
+GOLDEN = EVAL_ROOT / "faithfulness_dataset.json"
 JUDGE = "gpt-4.1-mini"
 THRESHOLD = 0.7
 
@@ -112,7 +113,8 @@ def archive(records: list[dict[str, Any]], hyperparameters: dict[str, Any]) -> P
     return out
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Generate on curated context, judge, and return the per-metric summary."""
     golden = json.loads(GOLDEN.read_text())["questions"]
     print(f"scoring {len(golden)} questions on curated context (retriever not in the loop)")
     print(f"  generator {settings.generation_model}  temperature 0")
@@ -172,7 +174,7 @@ def main() -> None:
     # into claims and verifies them one at a time, so judge calls outnumber
     # questions by a wide margin and the per-minute ceiling arrives sooner than
     # the question count suggests.
-    evaluate(
+    result = evaluate(
         test_cases=cases,
         metrics=[
             FaithfulnessMetric(threshold=THRESHOLD, model=JUDGE, include_reason=True),
@@ -184,6 +186,10 @@ def main() -> None:
 
     print(f"\nanswers archived to {archive(records, hyperparameters)}")
 
+    return summarize_by_metric(result)
 
+
+def main() -> None:
+    print_summary("Generator", run())
 if __name__ == "__main__":
     main()

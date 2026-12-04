@@ -43,7 +43,7 @@ small judge, so a full 23-question pass is around $0.07. Cheap enough to run on
 the whole set while tuning rather than sampling.
 
 Usage:
-    uv run python -m eval.eval_retriever
+    uv run python -m eval.component.eval_retriever
 
 Takes no arguments. To tune, change the value in .env and run it again -- the
 config is the single source of truth for what the system is actually doing, and
@@ -67,6 +67,7 @@ from deepeval.test_case import LLMTestCase
 from atlas.config import settings
 from atlas.ingest import EMBED_FORMAT
 from atlas.retrieve import retrieve
+from eval.harness import print_summary, summarize_by_metric
 
 # Constants, not flags, on purpose. Swapping judges between runs moves scores for
 # reasons that have nothing to do with retrieval, and the threshold only decides
@@ -157,7 +158,14 @@ def _if(strategy: str, value):
 
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Score retrieval and return the per-metric summary.
+
+    Returning instead of only printing is what lets run_suite.py call this
+    file as part of a whole-suite run. The body is unchanged, so the numbers
+    are the same ones the printing version produced -- which matters,
+    because every row already in RESULTS.md came from that version.
+    """
     # No arguments, deliberately. Every tunable is read from settings, which is
     # what the application itself reads -- a --top-k flag would let this script
     # measure k=8 while generate.py still ran k=5, and the score would not
@@ -237,7 +245,7 @@ def main() -> None:
     # time only -- the questions, chunks and judge are identical, so scores stay
     # comparable with every earlier run.
 
-    evaluate(
+    result = evaluate(
         test_cases=cases,
         metrics=metrics,
         hyperparameters=hyperparameters,
@@ -247,6 +255,10 @@ def main() -> None:
     out = archive_run(label, records, hyperparameters)
     print(f"\narchived to {out}")
 
+    return summarize_by_metric(result)
 
+
+def main() -> None:
+    print_summary("Retriever", run())
 if __name__ == "__main__":
     main()

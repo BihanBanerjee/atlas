@@ -69,7 +69,7 @@ recalled. Prices change; re-check before trusting a budget.
 Needs Qdrant running.
 
 Usage:
-    uv run python -m eval.eval_cost
+    uv run python -m eval.application.operations.eval_cost
 """
 
 from __future__ import annotations
@@ -274,7 +274,8 @@ def archive(stats: dict[str, Any], rows: list[dict[str, Any]], config: dict[str,
     return out
 
 
-def main() -> None:
+def run() -> dict[str, Any]:
+    """Price a representative query and return the flat cost statistics."""
     config = settings.model_dump(exclude={"anthropic_api_key", "openai_api_key"}) | {
         "questions": len(QUESTIONS),
         "repeats": REPEATS,
@@ -296,6 +297,10 @@ def main() -> None:
     stats = report(rows, historical)
     print(f"\narchived to {archive(stats, rows, config)}")
 
+    return stats
 
+
+def main() -> None:
+    run()
 if __name__ == "__main__":
     main()

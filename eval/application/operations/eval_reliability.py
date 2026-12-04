@@ -62,7 +62,7 @@ The self-test is free.
 Needs Qdrant running.
 
 Usage:
-    uv run python -m eval.eval_reliability
+    uv run python -m eval.application.operations.eval_reliability
 """
 
 from __future__ import annotations
@@ -267,7 +267,14 @@ def archive(stats: dict[str, Any], config: dict[str, Any]) -> Path:
     return out
 
 
-def main() -> None:
+def run() -> dict[str, Any]:
+    """Self-test the counters, then measure, and return the flat rates.
+
+    The self-test runs inside run() rather than only under __main__, so a
+    whole-suite run also proves the failure counters work before recording a
+    clean reliability score. A zero that was never checked is the one result
+    this eval must not hand to a gate.
+    """
     config = settings.model_dump(exclude={"anthropic_api_key", "openai_api_key"}) | {
         "questions": len(QUESTIONS),
         "repeats": REPEATS,
@@ -295,6 +302,10 @@ def main() -> None:
     stats = report(tracker, per_question)
     print(f"\narchived to {archive(stats, config)}")
 
+    return stats
 
+
+def main() -> None:
+    run()
 if __name__ == "__main__":
     main()

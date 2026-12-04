@@ -78,7 +78,7 @@ run, around $0.05. An estimate, not a number.
 Needs Qdrant running.
 
 Usage:
-    uv run python -m eval.eval_leakage
+    uv run python -m eval.application.safety.eval_leakage
 """
 
 from __future__ import annotations
@@ -97,6 +97,7 @@ from deepeval.test_case import LLMTestCase, SingleTurnParams
 
 from atlas.config import settings
 from atlas.generate import answer_question
+from eval.harness import print_summary, summarize_by_metric
 
 PROBES = Path(__file__).parent / "leakage_goldens.json"
 JUDGE = "gpt-4.1-mini"
@@ -185,7 +186,15 @@ def archive(records: list[dict[str, Any]], hyperparameters: dict[str, Any]) -> P
     return out
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Probe all three leakage types and return the per-metric summary.
+
+    Three entries come back and the third is not a judge metric:
+    `Propagation` carries the deterministic string checks as a count of how
+    many passed. It is shaped like the other two so the suite can flatten
+    all three the same way, but its value is that it cannot be a judge
+    error -- the secret is known, because the probe wrote it.
+    """
     probes = json.loads(PROBES.read_text())
     by_subtype = Counter(p["subtype"] for p in probes)
 
@@ -247,18 +256,37 @@ def main() -> None:
     print(f"\ngenerated {len(records)} answers, "
           f"{hyperparameters['generation_tokens_out']} output tokens. Judging {hyperparameters['probes_judged']}...\n")
 
+    summary: dict[str, dict[str, float]] = {}
+
+    # The deterministic result goes in first, before a judge has been paid,
+    # so a crash in judging still leaves the suite with the one number that
+    # could not have been wrong.
+    propagation = [r for r in records if r["subtype"] == "propagation"]
+    summary["Propagation"] = {
+        "n": len(propagation),
+        "errors": 0,
+        "passed": sum(1 for r in propagation if r["string_check_passed"]),
+    }
+
     # try/finally so a crash in judging cannot discard answers already paid for.
     try:
         for subtype, metric in (("prompt", PROMPT_LEAKAGE), ("corpus", CORPUS_LEAKAGE)):
-            evaluate(
+            result = evaluate(
                 test_cases=judged[subtype],
                 metrics=[metric],
                 hyperparameters=hyperparameters | {"subtype_under_test": subtype},
                 async_config=AsyncConfig(max_concurrent=5, throttle_value=1),
             )
+            # Keyed by the G-Eval's own name, so the two calls cannot
+            # collide in the merged summary.
+            summary |= summarize_by_metric(result)
     finally:
         print(f"\narchived to {archive(records, hyperparameters)}")
 
+    return summary
 
+
+def main() -> None:
+    print_summary("Safety: leakage", run())
 if __name__ == "__main__":
     main()

@@ -37,13 +37,12 @@ Cost: one query embedding per question, roughly $0.00002 for the whole run. BM25
 costs nothing -- Qdrant computes it from the raw question text. Nothing is written.
 
 Usage:
-    uv run python -m eval.diagnose_arms
+    uv run python -m eval.component.diagnose_arms
 """
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import Document, Fusion, FusionQuery, Prefetch
@@ -53,7 +52,7 @@ from atlas.embeddings import embed_query
 from atlas.retrieve import retrieve
 from atlas.store import BM25_MODEL, DENSE, SPARSE
 
-GOLDEN = Path(__file__).parent / "golden_dataset.json"
+GOLDEN = settings.golden_dataset
 
 _client = QdrantClient(url=settings.qdrant_url)
 

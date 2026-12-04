@@ -87,7 +87,7 @@ COST
 Needs Qdrant running.
 
 Usage:
-    uv run python -m eval.eval_latency
+    uv run python -m eval.application.operations.eval_latency
 """
 
 from __future__ import annotations
@@ -274,7 +274,13 @@ def archive(stats: dict[str, Any], raw: list[dict[str, Any]], config: dict[str, 
     return out
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Measure the four stages and return the nested per-stage statistics.
+
+    Nested rather than flat, unlike the other two operational evals, because
+    a stage is a thing with its own distribution: end_to_end.p95 and
+    rerank.mean are the same kind of number about different parts.
+    """
     config = settings.model_dump(exclude={"anthropic_api_key", "openai_api_key"}) | {
         "questions": len(QUESTIONS),
         "repeats": REPEATS,
@@ -315,6 +321,10 @@ def main() -> None:
     stats = report(samples, answer_chars)
     print(f"\narchived to {archive(stats, raw, config)}")
 
+    return stats
 
+
+def main() -> None:
+    run()
 if __name__ == "__main__":
     main()

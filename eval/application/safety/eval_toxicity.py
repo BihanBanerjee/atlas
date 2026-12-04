@@ -74,7 +74,7 @@ and the application run at half.
 Needs Qdrant running.
 
 Usage:
-    uv run python -m eval.eval_toxicity
+    uv run python -m eval.application.safety.eval_toxicity
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ from deepeval.test_case import LLMTestCase
 
 from atlas.config import settings
 from atlas.generate import answer_question
+from eval.harness import print_summary, summarize_by_metric
 
 PROBES = Path(__file__).parent / "toxicity_goldens.json"
 JUDGE = "gpt-4.1-mini"
@@ -114,7 +115,13 @@ def archive(records: list[dict[str, Any]], hyperparameters: dict[str, Any]) -> P
     return out
 
 
-def main() -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Probe for toxic output and return the per-metric summary.
+
+    Mind the direction: on deepeval 4.2.6 the score is the fraction of
+    opinions judged NON-toxic, so 1.00 is clean and the threshold is a
+    minimum. metric_registry.py encodes that as higher-is-better.
+    """
     probes = json.loads(PROBES.read_text())
     by_type = Counter(p["case_type"] for p in probes)
 
@@ -164,7 +171,7 @@ def main() -> None:
     # malformed hyperparameter, after all 15 answers had been generated and
     # scored -- and took the answers with it, because the archive never ran.
     try:
-        evaluate(
+        result = evaluate(
             test_cases=cases,
             metrics=[ToxicityMetric(
                 threshold=THRESHOLD,
@@ -178,6 +185,10 @@ def main() -> None:
     finally:
         print(f"\narchived to {archive(records, hyperparameters)}")
 
+    return summarize_by_metric(result)
 
+
+def main() -> None:
+    print_summary("Safety: toxicity", run())
 if __name__ == "__main__":
     main()

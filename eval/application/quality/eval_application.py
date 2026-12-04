@@ -92,7 +92,7 @@ half.
 Needs Qdrant running, like the pipeline eval.
 
 Usage:
-    uv run python -m eval.eval_application
+    uv run python -m eval.application.quality.eval_application
 """
 
 from __future__ import annotations
@@ -110,6 +110,7 @@ from deepeval.test_case import LLMTestCase, SingleTurnParams
 
 from atlas.config import settings
 from atlas.generate import answer_question
+from eval.harness import print_summary, summarize_by_metric
 
 JUDGE = "gpt-4.1-mini"
 THRESHOLD = 0.7
@@ -206,7 +207,10 @@ def archive(records: list[dict[str, Any]], hyperparameters: dict[str, Any]) -> P
     return out
 
 
-def main () -> None:
+def run() -> dict[str, dict[str, float]]:
+    """Answer the golden set, judge correctness/completeness/style, return the
+    per-metric summary. This is the quality dimension of application-level
+    eval -- safety and operations are its siblings, not its children."""
     golden = json.loads(settings.golden_dataset.read_text())["questions"]
     refusals = sum(1 for q in golden if q.get("expect_refusal"))
 
@@ -251,7 +255,7 @@ def main () -> None:
 
     # Throttled as everywhere else: the 200k TPM ceiling is what bit at 40
     # questions before, and this set is 45.
-    evaluate(
+    result = evaluate(
         test_cases=cases,
         metrics=[CORRECTNESS, COMPLETENESS, STYLE],
         hyperparameters=hyperparameters,
@@ -260,6 +264,10 @@ def main () -> None:
 
     print(f"\narchived to {archive(records, hyperparameters)}")
 
+    return summarize_by_metric(result)
 
+
+def main() -> None:
+    print_summary("Application quality", run())
 if __name__ == "__main__":
     main()
