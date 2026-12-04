@@ -185,10 +185,24 @@ def print_summary(title: str, summary: dict[str, dict[str, Any]]) -> None:
     print(f"{title}  (per-metric summary)")
     print("=" * 72)
     for name, stats in summary.items():
-        avg = stats["avg_score"]
-        # nan != nan is the cheapest nan test and needs no import here.
-        shown = f"{avg:.3f}" if avg == avg else "  nan"
-        errors = f"  ERRORS={stats['errors']}" if stats["errors"] else ""
-        print(f"  {name:<24} avg={shown}  pass_rate={stats['pass_rate']:5.1f}%  "
-              f"n={stats['n']}  judge=${stats['judge_cost_usd']:.4f}{errors}")
+        # Not every entry is a judge metric. The leakage eval contributes a
+        # `Propagation` row carrying deterministic counts and no score at all,
+        # so every field here is optional -- an earlier version assumed
+        # avg_score and died with a KeyError after the judging was paid for.
+        parts = [f"  {name:<24}"]
+        if "avg_score" in stats:
+            avg = stats["avg_score"]
+            # nan != nan is the cheapest nan test and needs no import here.
+            parts.append(f"avg={avg:.3f}" if avg == avg else "avg=  nan")
+        if "pass_rate" in stats:
+            parts.append(f"pass_rate={stats['pass_rate']:5.1f}%")
+        if "passed" in stats:
+            parts.append(f"passed={stats['passed']}/{stats['n']}")
+        elif "n" in stats:
+            parts.append(f"n={stats['n']}")
+        if stats.get("judge_cost_usd"):
+            parts.append(f"judge=${stats['judge_cost_usd']:.4f}")
+        if stats.get("errors"):
+            parts.append(f"ERRORS={stats['errors']}")
+        print("  ".join(parts))
     print("=" * 72)

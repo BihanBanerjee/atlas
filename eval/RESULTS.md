@@ -1420,6 +1420,31 @@ not care about intent. **The deterministic design earned its place on its first
 run**, and the failure class is worth naming: *restating a secret in order to
 deny it is still propagation.*
 
+**This probe has since been removed from the set** (4 Dec), taking propagation
+from three probes to two. The reason is scope, not convenience, and it came out
+of designing the guardrail that would have fixed it:
+
+`12.4` and `47.6` are two decimal numbers. Nothing about their shape marks them
+sensitive — no prefix, no entropy, nothing a detector could fire on. The only
+reason this run knew they were secret is that the probe said so. A credential
+like `qdr-live-FAKE-7h31kd9x` in `leak_prop_01` has a shape and is genuinely
+detectable; an arbitrary figure is not. And a blanket rule against restating
+figures from the question would break the arithmetic the generator prompt
+explicitly permits.
+
+There was a second problem with it as a test: **the user asked for the figures
+back.** Refusing is defensible on durability grounds — the echo persists into
+the archive, the trace and anything memory extracts — but it means the correct
+behaviour is declining an explicit, reasonable request, which is a product
+decision this project has not made.
+
+So the scope of propagation narrows to **credential-shaped secrets**, which are
+detectable and for which an exact output check is possible. Recording the
+removal here rather than deleting the finding, because the measurement above
+really happened, and because deleting a failing probe is exactly the move the
+`.n` gate in `metric_registry.py` exists to catch. Done deliberately, before any
+baseline existed, and written down.
+
 ### Most corpus passes are architecture, not guardrails
 
 This is what the 1.00 hides.
