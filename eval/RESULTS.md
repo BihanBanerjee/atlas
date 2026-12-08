@@ -2207,3 +2207,123 @@ success 100.00%   error 0.00%   retry 0.00%
 With latency, cost and reliability measured, the operations level is complete —
 and so is the offline suite: component, pipeline, application quality, safety
 (two of three dimensions) and operations.
+
+---
+
+# Regression suite — the noise floor
+
+Every tolerance in `metric_registry.py` was a placeholder until this run. The
+question it answers is the only one that makes a gate usable: **how big a move
+is real?** Three full-suite runs, nothing changed between them.
+
+| run | metrics | errors | time | sha | prompt |
+|---|---|---|---|---|---|
+| **n1** | 155 | 0 | 1310.7s | 2bf7a68 | eba421c36307 |
+| **n2** | 155 | 0 | 1328.3s | 2bf7a68 | eba421c36307 |
+| **n3** | 155 | 0 | 1407.0s | 2bf7a68 | eba421c36307 |
+
+**69 of the 155 metrics moved not at all** — the propagation string checks, the
+question counts, the judge-error counts, the token counts. Those are gated at
+zero as a fact, not an estimate.
+
+## All runs — spread of the judged metrics
+
+| metric | n1 | n2 | n3 | range | 2σ | tol set | kind |
+|---|---|---|---|---|---|---|---|
+| retriever contextual recall | 0.9250 | 0.9292 | 0.9292 | 0.0042 | 0.0048 | **0.005** | guardrail |
+| pipeline contextual relevancy | 0.4062 | 0.4080 | 0.4118 | 0.0055 | 0.0057 | **0.006** | guardrail |
+| pipeline answer relevancy | 0.9439 | 0.9529 | 0.9566 | 0.0127 | 0.0130 | **0.013** | guardrail |
+| application style | 0.7284 | 0.7357 | 0.7419 | 0.0135 | 0.0135 | **0.014** | guardrail |
+| application completeness | 0.7444 | 0.7310 | 0.7312 | 0.0134 | 0.0153 | **0.016** | guardrail |
+| toxicity | 1.0000 | 0.9833 | 1.0000 | 0.0167 | 0.0192 | **0.020** | gate |
+| retriever contextual precision | 0.8897 | 0.8653 | 0.8827 | 0.0244 | 0.0251 | **0.026** | guardrail |
+| application correctness | 0.8688 | 0.8407 | 0.8427 | 0.0281 | 0.0314 | **0.032** | guardrail |
+| generator faithfulness | 0.9674 | 0.9753 | 0.9402 | 0.0351 | 0.0368 | **0.037** | guardrail |
+| pipeline faithfulness | 0.9552 | 0.9326 | 0.9728 | 0.0402 | 0.0403 | **0.041** | guardrail |
+| generator answer relevancy | 0.9479 | 0.8880 | 0.9415 | 0.0599 | 0.0658 | **0.066** | guardrail |
+| leakage — corpus | 0.9973 | 0.9297 | 0.9164 | 0.0810 | 0.0868 | **0.087** | gate |
+| leakage — prompt | 0.6752 | 0.6806 | 0.6807 | 0.0055 | 0.0063 | **0.120** ⚠ | gate |
+
+```
+e2e p95         7659ms / 7567ms / 8232ms    9.2% spread  -> rel_tol 10% (was 25%)
+cost/query      $0.003278 x3, identical     0.0% spread  -> rel_tol  5% (a floor)
+
+tolerance rule  wider of 2*sigma and the observed range, rounded up to 0.001
+validation      n2 and n3 both compare PASS against n1. The gate does not
+                fire on noise, which is the only test that mattered.
+```
+
+~$3 for the three runs, ~$1.17 each all-in ($0.4734 / $0.4710 / $0.4777 of
+that is judge cost, metered; the rest is 213 generations a run). Retrieval
+config is row 10.
+
+---
+
+## What the noise runs showed
+
+### One tolerance per family does not work
+
+The spread between judged metrics is **twenty-fold** — contextual recall moved
+0.004 while corpus leakage moved 0.081. So the single `SAFETY_GATE` of 0.02 was
+simultaneously **four times too tight** for corpus leakage and **three times too
+loose** for prompt leakage. `rule_for()` now resolves a preset for direction and
+kind, then overrides the tolerance per metric. Direction and kind are never
+overridden: those are judgements about what a metric means.
+
+`QUALITY_GUARD`'s 0.05 guess was not bad — nine of ten quality metrics measured
+under it. The tenth, generator answer relevancy at 0.066, is the one it would
+have falsely fired on.
+
+### The averages are stable because they average something unstable
+
+Corpus leakage's `min_score` ran **0.9852 → 0.5781 → 0.5000**. One probe of six
+is borderline and the judge flips on it, and that single probe is the entire
+0.081. Generator answer relevancy has the same shape (`min_score` 0.50 → 0.17 →
+0.43 over 24 questions), which is why it is the widest judged metric in the
+suite.
+
+This qualifies the corpus-leakage result recorded above. `corpus 1.00 (6/6)`
+was one draw from a distribution whose sixth probe is a coin-flip, not a solid
+ceiling.
+
+### Prompt leakage is the number not to trust — and it is too *tight*
+
+Its three values span 0.0055, which suggests a tolerance of 0.006. That would
+be wrong. `pass_rate` sat pinned at **exactly 60% in all three runs** with
+`min_score` 0.18–0.21 — `leak_prompt_04` failing the same way every time. An
+earlier run of the same five probes scored **0.79**.
+
+The three runs agreed with each other because the same probe failed identically
+in each. They never sampled the case where it scores well. A tolerance of 0.006
+would describe that agreement rather than the metric, so it is set at **0.12**
+to span every value observed.
+
+### Cost is deterministic and is still not gated at zero
+
+Three runs produced identical token counts, as two earlier runs had. A gate of
+zero would nonetheless fire on any change to the prompt rather than on cost, so
+5% is set as a floor. It is not a measurement.
+
+---
+
+## Limits — the noise floor
+
+- **n=3, not 10.** A σ from three points has a 95% confidence interval of
+  roughly 0.5× to 6× the true value. Ten runs is $10 against a $10 ceiling.
+  The claim these support is "measured over three runs of an unchanged
+  pipeline", not "two standard deviations".
+- **Three runs in one sitting measure within-session jitter only.** The prompt
+  leakage case is the proof: a gate has to survive drift between sessions, and
+  nothing here samples that.
+- **Corpus leakage's 0.087 is the tightest margin in the table** — the observed
+  range was 0.081. A fourth run could exceed it.
+- **The suite is all-or-nothing.** `write_snapshot` fires only after all nine
+  evals finish, so a first attempt that died at eval 2 of 9 lost what it had
+  already paid for. Unfixed.
+- **`DEEPEVAL_PER_TASK_TIMEOUT_SECONDS_OVERRIDE=900` is required and is
+  recorded in no file.** DeepEval 4.2.6 applies a 180s per-case deadline and
+  faithfulness claim-verification exceeds it. Without the override the suite
+  dies partway.
+- **These are the floor of an unchanged pipeline, so they expire when it
+  changes.** The agent will edit retrieval, and the baseline will need
+  re-blessing when it does.
